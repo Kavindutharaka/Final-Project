@@ -1,0 +1,142 @@
+version: '3.8'
+
+services:
+  # Node.js Backend API
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: anime-converter-backend
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - PORT=3000
+      - MONGO_URI=mongodb://mongodb:27017/photo-anime-converter
+      - MONGO_DB_NAME=photo-anime-converter
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-7d}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - GOOGLE_CALLBACK_URL=${GOOGLE_CALLBACK_URL:-http://localhost:3000/api/auth/google/callback}
+      - PYTHON_SERVICE_URL=http://python-service:5000
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3001}
+      - RATE_LIMIT_WINDOW_MS=${RATE_LIMIT_WINDOW_MS:-900000}
+      - RATE_LIMIT_MAX_REQUESTS=${RATE_LIMIT_MAX_REQUESTS:-100}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      python-service:
+        condition: service_healthy
+    networks:
+      - anime-converter-network
+    volumes:
+      - backend-logs:/app/logs
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/api/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # MongoDB Database
+  mongodb:
+    image: mongo:7.0
+    container_name: anime-converter-mongodb
+    restart: unless-stopped
+    ports:
+      - "${MONGO_PORT:-27017}:27017"
+    environment:
+      - MONGO_INITDB_DATABASE=photo-anime-converter
+    volumes:
+      - mongodb-data:/data/db
+      - mongodb-config:/data/configdb
+    networks:
+      - anime-converter-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    # Uncomment below for authentication in production
+    # environment:
+    #   - MONGO_INITDB_ROOT_USERNAME=${MONGO_USER}
+    #   - MONGO_INITDB_ROOT_PASSWORD=${MONGO_PASSWORD}
+
+  # Python GAN Service (placeholder - implement separately)
+  python-service:
+    image: python:3.11-slim
+    container_name: anime-converter-python
+    restart: unless-stopped
+    ports:
+      - "${PYTHON_PORT:-5000}:5000"
+    working_dir: /app
+    volumes:
+      - ./python-service:/app
+    networks:
+      - anime-converter-network
+    # Replace with actual Python service command
+    command: >
+      sh -c "
+        pip install flask gunicorn pillow numpy &&
+        python -c '
+from flask import Flask, jsonify, request
+import base64
+
+app = Flask(__name__)
+
+@app.route(\"/health\", methods=[\"GET\"])
+def health():
+    return jsonify({\"status\": \"healthy\"}), 200
+
+@app.route(\"/status\", methods=[\"GET\"])
+def status():
+    return jsonify({
+        \"available\": True,
+        \"version\": \"1.0.0\",
+        \"model\": \"placeholder\",
+        \"supported_styles\": [\"default\", \"portrait\", \"landscape\", \"artistic\"]
+    }), 200
+
+@app.route(\"/translate\", methods=[\"POST\"])
+def translate():
+    data = request.json
+    if not data or \"image\" not in data:
+        return jsonify({\"error\": \"No image provided\"}), 400
+
+    # Placeholder: Return the same image (actual GAN model would process here)
+    # In production, implement actual anime-style translation using GAN
+    return jsonify({
+        \"anime_image\": data[\"image\"],
+        \"metadata\": {
+            \"style\": data.get(\"style\", \"default\"),
+            \"processed\": True
+        }
+    }), 200
+
+if __name__ == \"__main__\":
+    app.run(host=\"0.0.0.0\", port=5000)
+        '
+      "
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+networks:
+  anime-converter-network:
+    driver: bridge
+
+volumes:
+  mongodb-data:
+    driver: local
+  mongodb-config:
+    driver: local
+  backend-logs:
+    driver: local
