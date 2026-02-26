@@ -61,6 +61,9 @@ const imageSchema = new mongoose.Schema(
       height: {
         type: Number,
       },
+      iv: {
+        type: String,
+      },
     },
     thumbnail: {
       fileId: {
@@ -74,6 +77,9 @@ const imageSchema = new mongoose.Schema(
       },
       size: {
         type: Number,
+      },
+      iv: {
+        type: String,
       },
     },
     status: {
@@ -103,6 +109,9 @@ const imageSchema = new mongoose.Schema(
         type: String,
         maxlength: 50,
       }],
+      originalFilename: {
+        type: String,
+      },
       // Original image EXIF data (if available)
       exif: {
         type: mongoose.Schema.Types.Mixed,

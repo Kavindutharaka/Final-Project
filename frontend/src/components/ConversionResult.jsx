@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Card,
   CardContent,
@@ -19,8 +19,25 @@ import { toast } from 'react-toastify';
 const ConversionResult = ({ result, onNewConversion }) => {
   const [viewMode, setViewMode] = useState('side-by-side'); // 'original', 'anime', 'side-by-side'
   const [downloading, setDownloading] = useState(false);
+  const [animeBlobUrl, setAnimeBlobUrl] = useState(null);
 
   const { originalUrl, animeUrl, originalFilename } = result || {};
+
+  // Fetch the anime image via authenticated axios and store as a blob URL
+  // (img tags can't send auth headers, so we fetch it and create an object URL)
+  useEffect(() => {
+    if (!animeUrl) return;
+    let objectUrl = null;
+    imageService.fetchImageBlob(animeUrl)
+      .then((res) => {
+        objectUrl = URL.createObjectURL(res.data);
+        setAnimeBlobUrl(objectUrl);
+      })
+      .catch((err) => console.error('Failed to load anime image:', err));
+    return () => {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [animeUrl]);
 
   const handleDownload = async (type) => {
     setDownloading(true);
@@ -126,7 +143,7 @@ const ConversionResult = ({ result, onNewConversion }) => {
               </Typography>
               <Box
                 component="img"
-                src={animeUrl}
+                src={animeBlobUrl}
                 alt="Anime"
                 sx={{
                   width: '100%',
@@ -142,7 +159,7 @@ const ConversionResult = ({ result, onNewConversion }) => {
           <Box sx={{ textAlign: 'center' }}>
             <Box
               component="img"
-              src={viewMode === 'original' ? originalUrl : animeUrl}
+              src={viewMode === 'original' ? originalUrl : animeBlobUrl}
               alt={viewMode === 'original' ? 'Original' : 'Anime'}
               sx={{
                 maxWidth: '100%',

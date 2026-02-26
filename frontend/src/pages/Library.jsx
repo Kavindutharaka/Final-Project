@@ -38,7 +38,7 @@ const Library = () => {
     setLoading(true);
     try {
       const response = await imageService.getLibrary(page, imagesPerPage);
-      const { images: fetchedImages, total, pages } = response.data;
+      const { images: fetchedImages, total, pages } = response.data.data;
       setImages(fetchedImages || []);
       setTotalImages(total || 0);
       setTotalPages(pages || 1);

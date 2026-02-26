@@ -105,7 +105,11 @@ const UploadForm = ({ onConversionStart, onConversionComplete, disabled }) => {
       setConversionStatus('Conversion complete!');
       toast.success('Image converted successfully!');
 
-      onConversionComplete?.(response.data);
+      onConversionComplete?.({
+        ...response.data,
+        originalUrl: preview,           // local data URL — no auth needed for display
+        originalFilename: selectedFile.name,
+      });
 
       // Reset form after successful upload
       setTimeout(() => {

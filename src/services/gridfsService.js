@@ -1,5 +1,8 @@
 const mongoose = require('mongoose');
-const { GridFSBucket, ObjectId } = require('mongodb');
+const { GridFSBucket } = require('mongodb');
+// Use ObjectId from Mongoose's bundled driver to avoid BSON version mismatch
+// when using mongoose.connection.db for direct collection operations.
+const { ObjectId } = mongoose.mongo;
 const logger = require('../utils/logger');
 const encryptionService = require('./encryptionService');
 
@@ -33,7 +36,10 @@ const getBucket = () => {
 };
 
 /**
- * Upload file to GridFS with optional encryption
+ * Upload file to GridFS with optional encryption.
+ * Uses direct collection inserts instead of GridFSBucketWriteStream to avoid
+ * a known hang in MongoDB driver v6 where the stream's _final() callback never
+ * fires when auto-creating GridFS indexes on first use.
  * @param {Buffer} buffer - File buffer
  * @param {string} filename - File name
  * @param {Object} options - Upload options
@@ -49,13 +55,12 @@ const uploadFile = async (buffer, filename, options = {}) => {
   logger.info(`[DEBUG] GRIDFS uploadFile START — filename=${filename} | inputSize=${buffer.length}B | encrypt=${encrypt}`);
 
   try {
-    const gridBucket = getBucket();
-    logger.info('[DEBUG] GRIDFS — bucket OK');
+    const db = mongoose.connection.db;
+    logger.info('[DEBUG] GRIDFS — db OK');
 
     let dataToUpload = buffer;
     let encryptionIV = null;
 
-    // Encrypt data if requested
     if (encrypt) {
       logger.info('[DEBUG] GRIDFS — encrypting buffer...');
       const encrypted = encryptionService.encryptBuffer(buffer);
@@ -64,9 +69,33 @@ const uploadFile = async (buffer, filename, options = {}) => {
       logger.info(`[DEBUG] GRIDFS — encryption done | encryptedSize=${dataToUpload.length}B | iv=${encryptionIV}`);
     }
 
-    // Upload to GridFS
-    logger.info('[DEBUG] GRIDFS — opening upload stream...');
-    const uploadStream = gridBucket.openUploadStream(filename, {
+    const fileId = new ObjectId();
+    const chunkSize = 255 * 1024; // 255KB — standard GridFS chunk size
+
+    // Split buffer into GridFS-compatible chunks
+    const chunks = [];
+    for (let i = 0; i * chunkSize < dataToUpload.length; i++) {
+      const start = i * chunkSize;
+      chunks.push({
+        files_id: fileId,
+        n: i,
+        data: dataToUpload.slice(start, start + chunkSize),
+      });
+    }
+
+    logger.info(`[DEBUG] GRIDFS — inserting ${chunks.length} chunk(s) into images.chunks...`);
+    if (chunks.length > 0) {
+      await db.collection('images.chunks').insertMany(chunks);
+    }
+    logger.info('[DEBUG] GRIDFS — chunks inserted OK');
+
+    logger.info('[DEBUG] GRIDFS — inserting file metadata into images.files...');
+    await db.collection('images.files').insertOne({
+      _id: fileId,
+      length: dataToUpload.length,
+      chunkSize,
+      uploadDate: new Date(),
+      filename,
       contentType,
       metadata: {
         ...metadata,
@@ -75,29 +104,16 @@ const uploadFile = async (buffer, filename, options = {}) => {
         uploadedAt: new Date(),
       },
     });
-    logger.info(`[DEBUG] GRIDFS — upload stream opened | id=${uploadStream.id}`);
+    logger.info(`[DEBUG] GRIDFS — upload complete | id=${fileId}`);
 
-    // Write buffer directly — avoids Readable.from().pipe() which can silently
-    // hang if the 'finish' event is never emitted on the upload stream.
-    return new Promise((resolve, reject) => {
-      uploadStream.on('error', (error) => {
-        logger.error(`[DEBUG] GRIDFS — upload stream ERROR for ${filename}:`, error);
-        reject(error);
-      });
-      uploadStream.on('finish', () => {
-        logger.info(`[DEBUG] GRIDFS — upload stream FINISH for ${filename} | id=${uploadStream.id}`);
-        resolve({
-          fileId: uploadStream.id,
-          filename,
-          contentType,
-          size: dataToUpload.length,
-          originalSize: buffer.length,
-          iv: encryptionIV,
-        });
-      });
-      logger.info(`[DEBUG] GRIDFS — calling uploadStream.end() with ${dataToUpload.length}B...`);
-      uploadStream.end(dataToUpload);
-    });
+    return {
+      fileId,
+      filename,
+      contentType,
+      size: dataToUpload.length,
+      originalSize: buffer.length,
+      iv: encryptionIV,
+    };
   } catch (error) {
     logger.error(`[DEBUG] GRIDFS uploadFile CATCH — ${filename}:`, error);
     throw error;
@@ -105,48 +121,45 @@ const uploadFile = async (buffer, filename, options = {}) => {
 };
 
 /**
- * Download file from GridFS with optional decryption
+ * Download file from GridFS with optional decryption.
+ * Uses direct collection reads to stay consistent with uploadFile and avoid
+ * GridFSBucket BSON version mismatch with mongoose.connection.db.
  * @param {ObjectId|string} fileId - GridFS file ID
  * @param {string} encryptionIV - Encryption IV (if encrypted)
  * @returns {Promise<Buffer>} File buffer
  */
 const downloadFile = async (fileId, encryptionIV = null) => {
   try {
-    const gridBucket = getBucket();
+    const db = mongoose.connection.db;
     const id = typeof fileId === 'string' ? new ObjectId(fileId) : fileId;
 
-    // Get file info first
-    const files = await gridBucket.find({ _id: id }).toArray();
-
-    if (files.length === 0) {
+    // Get file metadata
+    const fileInfo = await db.collection('images.files').findOne({ _id: id });
+    if (!fileInfo) {
       throw new Error('File not found');
     }
 
-    const fileInfo = files[0];
-    const isEncrypted = fileInfo.metadata?.encrypted;
+    // Read all chunks in order
+    const chunkDocs = await db.collection('images.chunks')
+      .find({ files_id: id })
+      .sort({ n: 1 })
+      .toArray();
 
-    // Download file
-    const downloadStream = gridBucket.openDownloadStream(id);
-    const chunks = [];
+    if (chunkDocs.length === 0) {
+      throw new Error('File chunks not found');
+    }
 
-    return new Promise((resolve, reject) => {
-      downloadStream
-        .on('data', (chunk) => chunks.push(chunk))
-        .on('error', (error) => {
-          logger.error('GridFS download error:', error);
-          reject(error);
-        })
-        .on('end', () => {
-          let buffer = Buffer.concat(chunks);
+    // Concatenate chunks — data may be stored as BSON Binary, convert to Buffer
+    let buffer = Buffer.concat(
+      chunkDocs.map((c) => (Buffer.isBuffer(c.data) ? c.data : Buffer.from(c.data.buffer || c.data)))
+    );
 
-          // Decrypt if necessary
-          if (isEncrypted && encryptionIV) {
-            buffer = encryptionService.decryptBuffer(buffer, encryptionIV);
-          }
+    // Decrypt if necessary
+    if (fileInfo.metadata?.encrypted && encryptionIV) {
+      buffer = encryptionService.decryptBuffer(buffer, encryptionIV);
+    }
 
-          resolve(buffer);
-        });
-    });
+    return buffer;
   } catch (error) {
     logger.error('Error downloading from GridFS:', error);
     throw error;

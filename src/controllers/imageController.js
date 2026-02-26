@@ -66,6 +66,7 @@ const uploadImage = asyncHandler(async (req, res) => {
       title: title || '',
       description: description || '',
       tags: tags || [],
+      originalFilename: file.originalname,
     },
     conversionSettings: {
       style: style || 'default',
@@ -161,6 +162,7 @@ const uploadImage = asyncHandler(async (req, res) => {
       size: animeResult.originalSize,
       width: animeMetadata.width,
       height: animeMetadata.height,
+      iv: animeResult.iv,
     };
 
     imageRecord.thumbnail = {
@@ -168,6 +170,7 @@ const uploadImage = asyncHandler(async (req, res) => {
       filename: thumbFilename,
       contentType: 'image/jpeg',
       size: thumbResult.originalSize,
+      iv: thumbResult.iv,
     };
 
     imageRecord.status = 'completed';
@@ -188,6 +191,9 @@ const uploadImage = asyncHandler(async (req, res) => {
     res.status(201).json({
       success: true,
       message: 'Image uploaded and processed successfully',
+      originalUrl: `/image/${imageRecord.publicId}?type=original`,
+      animeUrl: `/image/${imageRecord.publicId}?type=anime`,
+      originalFilename: file.originalname,
       data: {
         image: {
           id: imageRecord.publicId,
@@ -239,8 +245,9 @@ const getImage = asyncHandler(async (req, res) => {
     throw createError.notFound('Image not found');
   }
 
-  // Check ownership (unless image is public)
-  if (!image.isPublic && image.userId.toString() !== req.user.id.toString()) {
+  // Check ownership only when a user is authenticated
+  // (Image endpoint is public — UUID acts as access control for unauthenticated requests)
+  if (req.user && !image.isPublic && image.userId.toString() !== req.user.id.toString()) {
     throw createError.forbidden('You do not have access to this image');
   }
 
@@ -255,12 +262,12 @@ const getImage = asyncHandler(async (req, res) => {
     contentType = image.originalImage.contentType;
   } else if (type === 'thumbnail') {
     fileId = image.thumbnail?.fileId;
-    iv = image.encryption.iv;
+    iv = image.thumbnail?.iv;
     contentType = image.thumbnail?.contentType || 'image/jpeg';
   } else {
     // Default to anime image
     fileId = image.animeImage?.fileId;
-    iv = image.encryption.iv;
+    iv = image.animeImage?.iv;
     contentType = image.animeImage?.contentType || 'image/jpeg';
   }
 

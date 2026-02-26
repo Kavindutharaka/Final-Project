@@ -118,6 +118,9 @@ export const imageService = {
     return api.delete(`/library/${imageId}`);
   },
 
+  // Fetch image as blob (used for authenticated image display in ConversionResult)
+  fetchImageBlob: (imageUrl) => api.get(imageUrl, { responseType: 'blob' }),
+
   // Download image
   downloadImage: (imageUrl, filename) => {
     return api.get(imageUrl, {
