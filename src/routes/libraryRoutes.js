@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { libraryController } = require('../controllers');
+const { libraryController, imageController } = require('../controllers');
 const { authenticate } = require('../middleware');
 const { validationRules, withValidation } = require('../middleware/validation');
 
@@ -52,7 +52,20 @@ router.get('/export', authenticate, libraryController.exportLibrary);
  * @desc    Bulk delete images
  * @access  Private
  * @body    { imageIds: string[], permanent?: boolean }
+ * NOTE: Must be defined before /:id so "bulk" isn't captured as an id param
  */
 router.delete('/bulk', authenticate, libraryController.bulkDeleteImages);
+
+/**
+ * @route   DELETE /api/library/:id
+ * @desc    Delete a single image from the library
+ * @access  Private
+ */
+router.delete(
+  '/:id',
+  authenticate,
+  withValidation(validationRules.imageId),
+  imageController.deleteImage
+);
 
 module.exports = router;

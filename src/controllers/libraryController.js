@@ -55,11 +55,18 @@ const getLibrary = asyncHandler(async (req, res) => {
     Image.countDocuments(query),
   ]);
 
+  // Build base URL for serving images — image endpoint is public (no auth required)
+  const apiBase = `${req.protocol}://${req.get('host')}/api`;
+
   // Format response
   const formattedImages = images.map((image) => ({
     id: image.publicId,
     status: image.status,
     processingTime: image.processingTime,
+    originalUrl: `${apiBase}/image/${image.publicId}?type=original`,
+    animeUrl: `${apiBase}/image/${image.publicId}?type=anime`,
+    thumbnailUrl: `${apiBase}/image/${image.publicId}?type=thumbnail`,
+    originalFilename: image.metadata?.originalFilename || image.originalImage?.filename || 'image.jpg',
     originalImage: {
       width: image.originalImage.width,
       height: image.originalImage.height,
@@ -84,6 +91,9 @@ const getLibrary = asyncHandler(async (req, res) => {
     success: true,
     data: {
       images: formattedImages,
+      // Also expose flat fields so frontend destructuring works with either shape
+      total,
+      pages: totalPages,
       pagination: {
         currentPage: pageNum,
         totalPages,

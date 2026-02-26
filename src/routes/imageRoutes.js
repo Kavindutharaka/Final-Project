@@ -29,12 +29,11 @@ router.post(
 /**
  * @route   GET /api/image/:id
  * @desc    Get image file by ID
- * @access  Private (owner or public image)
+ * @access  Public — the UUID public ID acts as the access token (unguessable)
  * @query   type - 'original', 'anime', or 'thumbnail' (default: 'anime')
  */
 router.get(
   '/image/:id',
-  authenticate,
   imageLimiter,
   withValidation(validationRules.imageId),
   imageController.getImage
