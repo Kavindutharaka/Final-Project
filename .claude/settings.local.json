@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(\"/d/Kavindu/ESU/Final-Project/.claude/worktrees/xenodochial-edison/docker-compose.dev.yml\":*)",
+      "Bash(docker compose build backend)",
+      "Bash(docker compose up -d backend)",
+      "Bash(docker exec anime-converter-backend node -e \"const FormData = require\\(''form-data''\\); console.log\\(''form-data OK, version:'', require\\(''/app/node_modules/form-data/package.json''\\).version\\)\")"
+    ]
+  }
+}

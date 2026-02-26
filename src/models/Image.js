@@ -18,7 +18,7 @@ const imageSchema = new mongoose.Schema(
     originalImage: {
       fileId: {
         type: mongoose.Schema.Types.ObjectId,
-        required: true,
+        // Not required at creation — set after GridFS upload completes
       },
       filename: {
         type: String,

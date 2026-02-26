@@ -51,27 +51,27 @@ function App() {
           path="/login"
           element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <Login />}
         />
-        {/* <Route path="/auth/callback" element={<AuthCallback />} /> */}
+        <Route path="/auth/callback" element={<AuthCallback />} />
         <Route
           path="/dashboard"
           element={
-          
+            <ProtectedRoute>
               <Dashboard />
-           
+            </ProtectedRoute>
           }
         />
         <Route
           path="/library"
           element={
-         
+            <ProtectedRoute>
               <Library />
-           
+            </ProtectedRoute>
           }
         />
-        {/* <Route
+        <Route
           path="/"
           element={<Navigate to={isAuthenticated ? '/dashboard' : '/login'} replace />}
-        /> */}
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Box>

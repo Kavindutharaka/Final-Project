@@ -1,6 +1,5 @@
 const mongoose = require('mongoose');
 const { GridFSBucket, ObjectId } = require('mongodb');
-const { Readable } = require('stream');
 const logger = require('../utils/logger');
 const encryptionService = require('./encryptionService');
 
@@ -47,22 +46,26 @@ const uploadFile = async (buffer, filename, options = {}) => {
     encrypt = true,
   } = options;
 
+  logger.info(`[DEBUG] GRIDFS uploadFile START — filename=${filename} | inputSize=${buffer.length}B | encrypt=${encrypt}`);
+
   try {
     const gridBucket = getBucket();
+    logger.info('[DEBUG] GRIDFS — bucket OK');
+
     let dataToUpload = buffer;
     let encryptionIV = null;
 
     // Encrypt data if requested
     if (encrypt) {
+      logger.info('[DEBUG] GRIDFS — encrypting buffer...');
       const encrypted = encryptionService.encryptBuffer(buffer);
       dataToUpload = encrypted.encryptedData;
       encryptionIV = encrypted.iv;
+      logger.info(`[DEBUG] GRIDFS — encryption done | encryptedSize=${dataToUpload.length}B | iv=${encryptionIV}`);
     }
 
-    // Create readable stream from buffer
-    const readableStream = Readable.from(dataToUpload);
-
     // Upload to GridFS
+    logger.info('[DEBUG] GRIDFS — opening upload stream...');
     const uploadStream = gridBucket.openUploadStream(filename, {
       contentType,
       metadata: {
@@ -72,27 +75,31 @@ const uploadFile = async (buffer, filename, options = {}) => {
         uploadedAt: new Date(),
       },
     });
+    logger.info(`[DEBUG] GRIDFS — upload stream opened | id=${uploadStream.id}`);
 
+    // Write buffer directly — avoids Readable.from().pipe() which can silently
+    // hang if the 'finish' event is never emitted on the upload stream.
     return new Promise((resolve, reject) => {
-      readableStream.pipe(uploadStream)
-        .on('error', (error) => {
-          logger.error('GridFS upload error:', error);
-          reject(error);
-        })
-        .on('finish', () => {
-          logger.info(`File uploaded to GridFS: ${filename} (ID: ${uploadStream.id})`);
-          resolve({
-            fileId: uploadStream.id,
-            filename,
-            contentType,
-            size: dataToUpload.length,
-            originalSize: buffer.length,
-            iv: encryptionIV,
-          });
+      uploadStream.on('error', (error) => {
+        logger.error(`[DEBUG] GRIDFS — upload stream ERROR for ${filename}:`, error);
+        reject(error);
+      });
+      uploadStream.on('finish', () => {
+        logger.info(`[DEBUG] GRIDFS — upload stream FINISH for ${filename} | id=${uploadStream.id}`);
+        resolve({
+          fileId: uploadStream.id,
+          filename,
+          contentType,
+          size: dataToUpload.length,
+          originalSize: buffer.length,
+          iv: encryptionIV,
         });
+      });
+      logger.info(`[DEBUG] GRIDFS — calling uploadStream.end() with ${dataToUpload.length}B...`);
+      uploadStream.end(dataToUpload);
     });
   } catch (error) {
-    logger.error('Error uploading to GridFS:', error);
+    logger.error(`[DEBUG] GRIDFS uploadFile CATCH — ${filename}:`, error);
     throw error;
   }
 };

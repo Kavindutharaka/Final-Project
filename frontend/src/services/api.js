@@ -1,10 +1,11 @@
 import axios from 'axios';
+import Cookies from 'js-cookie';
 import { toast } from 'react-toastify';
 
 // Create axios instance with base configuration
 const api = axios.create({
-  baseURL: process.env.REACT_APP_API_URL || 'http://localhost:3000',
-  timeout: 60000, // 60 seconds for image processing
+  baseURL: `${process.env.REACT_APP_API_URL || 'http://localhost:3000'}/api`,
+  timeout: 300000, // 5 minutes — AnimeGAN conversion can take 1-3 min
   headers: {
     'Content-Type': 'application/json',
   },
@@ -13,9 +14,14 @@ const api = axios.create({
 // Request interceptor - Add auth token to all requests
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('authToken');
+    const token = Cookies.get('authToken');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
+    }
+    // When sending FormData, delete Content-Type so the browser sets it
+    // with the correct multipart/form-data boundary automatically
+    if (config.data instanceof FormData) {
+      delete config.headers['Content-Type'];
     }
     return config;
   },
@@ -33,9 +39,9 @@ api.interceptors.response.use(
     if (response) {
       switch (response.status) {
         case 401:
-          // Unauthorized - clear token and redirect to login
-          localStorage.removeItem('authToken');
-          localStorage.removeItem('user');
+          // Unauthorized - clear cookies and redirect to login
+          Cookies.remove('authToken');
+          Cookies.remove('authUser');
           if (window.location.pathname !== '/login') {
             window.location.href = '/login';
             toast.error('Session expired. Please login again.');
@@ -77,13 +83,19 @@ export const authService = {
 
 export const imageService = {
   // Upload image for anime conversion
+  // Uses raw axios (not the api instance) to avoid Content-Type header conflicts with FormData
   upload: (file, onUploadProgress) => {
     const formData = new FormData();
     formData.append('image', file);
 
-    return api.post('/upload', formData, {
+    const token = Cookies.get('authToken');
+    const baseURL = `${process.env.REACT_APP_API_URL || 'http://localhost:3000'}/api`;
+
+    return axios.post(`${baseURL}/upload`, formData, {
+      timeout: 300000, // 5 minutes for AnimeGAN conversion
       headers: {
-        'Content-Type': 'multipart/form-data',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        // No Content-Type — browser sets multipart/form-data with boundary automatically
       },
       onUploadProgress,
     });

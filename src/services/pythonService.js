@@ -1,14 +1,12 @@
 const axios = require('axios');
+const FormData = require('form-data');
 const config = require('../config');
 const logger = require('../utils/logger');
 
-// Create axios instance for Python service
+// Create axios instance for AnimeGAN service
 const pythonClient = axios.create({
   baseURL: config.pythonServiceUrl,
-  timeout: 60000, // 60 seconds timeout for image processing
-  headers: {
-    'Content-Type': 'application/json',
-  },
+  timeout: 300000, // 5 minutes — AnimeGAN inference can take 1-3 min on large images
   maxContentLength: 50 * 1024 * 1024, // 50MB max
   maxBodyLength: 50 * 1024 * 1024,
 });
@@ -50,59 +48,77 @@ pythonClient.interceptors.response.use(
 );
 
 /**
- * Convert image to anime style using Python GAN service
+ * Convert image to anime style using AnimeGANv3 service
+ * Sends multipart/form-data to POST /api/generate-image
+ * and receives a binary PNG response.
+ *
  * @param {string} base64Image - Base64 encoded image
- * @param {Object} options - Conversion options
- * @returns {Promise<Object>} Conversion result with anime image
+ * @param {Object} options - Conversion options (style, etc.)
+ * @returns {Promise<Object>} Conversion result with anime image as base64
  */
 const translateToAnime = async (base64Image, options = {}) => {
-  const {
-    style = 'default',
-    // TODO: Add more options as Python service supports them
-    // intensity = 50,
-    // preserveColors = false,
-  } = options;
-
   try {
     const startTime = Date.now();
 
-    const response = await pythonClient.post('/translate', {
-      image: base64Image,
-      style,
-      // Additional options for future expansion
-      options: {
-        ...options,
-      },
+    // Convert base64 string back to binary buffer
+    const imageBuffer = Buffer.from(base64Image, 'base64');
+    logger.info(`[DEBUG] PYTHON 1 — imageBuffer size: ${imageBuffer.length}B`);
+
+    // Build multipart/form-data using form-data npm package (Axios Node.js compatible)
+    const formData = new FormData();
+    formData.append('image', imageBuffer, {
+      filename: 'image.jpg',
+      contentType: 'image/jpeg',
     });
+
+    const headers = formData.getHeaders();
+    logger.info(`[DEBUG] PYTHON 2 — FormData ready | Content-Type: ${headers['content-type']}`);
+    logger.info(`[DEBUG] PYTHON 3 — POSTing to ${config.pythonServiceUrl}/api/generate-image ...`);
+
+    // POST to AnimeGANv3 endpoint, expect binary PNG back
+    const response = await pythonClient.post('/api/generate-image', formData, {
+      headers,
+      responseType: 'arraybuffer',
+    });
+
+    logger.info(`[DEBUG] PYTHON 4 — Response received: status=${response.status} | data byteLength=${response.data?.byteLength ?? response.data?.length}B`);
 
     const processingTime = Date.now() - startTime;
 
-    if (!response.data || !response.data.anime_image) {
-      throw new Error('Invalid response from Python service: missing anime_image');
-    }
+    // Convert binary PNG response to base64 for downstream use
+    const animeBase64 = Buffer.from(response.data).toString('base64');
 
-    logger.info(`Anime translation completed in ${processingTime}ms`);
+    logger.info(`[DEBUG] PYTHON 5 — animeBase64 length: ${animeBase64.length} chars | total time: ${processingTime}ms`);
 
     return {
       success: true,
-      animeImage: response.data.anime_image,
+      animeImage: animeBase64,
       processingTime,
-      metadata: response.data.metadata || {},
+      metadata: {
+        style: options.style || 'default',
+        processed: true,
+      },
     };
   } catch (error) {
-    // Handle specific error types
+    logger.error(`[DEBUG] PYTHON ERROR — code=${error.code} | status=${error.response?.status} | message=${error.message}`);
+
     if (error.code === 'ECONNREFUSED') {
-      logger.error('Python service connection refused. Is the service running?');
+      logger.error('AnimeGAN service connection refused. Is the service running on port 8000?');
       throw new Error('Image processing service is currently unavailable');
     }
 
     if (error.code === 'ETIMEDOUT' || error.code === 'ECONNABORTED') {
-      logger.error('Python service request timeout');
+      logger.error('AnimeGAN service request timeout');
       throw new Error('Image processing timed out. Please try again with a smaller image.');
     }
 
     if (error.response?.status === 400) {
-      throw new Error(error.response.data?.error || 'Invalid image format');
+      // response.data is arraybuffer — convert to string for readable error
+      const detail = error.response.data
+        ? Buffer.from(error.response.data).toString()
+        : 'Invalid image format';
+      logger.error(`[DEBUG] PYTHON 400 detail: ${detail}`);
+      throw new Error(detail);
     }
 
     if (error.response?.status === 413) {
@@ -118,12 +134,12 @@ const translateToAnime = async (base64Image, options = {}) => {
 };
 
 /**
- * Check if Python service is healthy
+ * Check if AnimeGAN service is healthy
  * @returns {Promise<boolean>} Service health status
  */
 const checkHealth = async () => {
   try {
-    const response = await pythonClient.get('/health', {
+    const response = await pythonClient.get('/', {
       timeout: 5000,
     });
     return response.status === 200;
@@ -134,17 +150,18 @@ const checkHealth = async () => {
 };
 
 /**
- * Get Python service status and capabilities
+ * Get AnimeGAN service status and capabilities
  * @returns {Promise<Object>} Service status info
  */
 const getServiceStatus = async () => {
   try {
-    const response = await pythonClient.get('/status', {
+    const response = await pythonClient.get('/', {
       timeout: 5000,
     });
 
     return {
       available: true,
+      model: 'AnimeGANv3_Hayao',
       ...response.data,
     };
   } catch (error) {
@@ -156,45 +173,16 @@ const getServiceStatus = async () => {
 };
 
 /**
- * Generate segmentation mask for image (if supported by Python service)
- * @param {string} base64Image - Base64 encoded image
- * @returns {Promise<Object>} Segmentation result
+ * Generate segmentation mask (not supported by AnimeGANv3 service)
+ * @returns {Promise<Object>} Not implemented result
  */
-const generateSegmentationMask = async (base64Image) => {
-  try {
-    const response = await pythonClient.post('/segment', {
-      image: base64Image,
-    });
-
-    return {
-      success: true,
-      mask: response.data.mask,
-      metadata: response.data.metadata || {},
-    };
-  } catch (error) {
-    // Segmentation is optional, log and return null
-    logger.warn('Segmentation mask generation failed:', error.message);
-    return {
-      success: false,
-      mask: null,
-      error: error.message,
-    };
-  }
+const generateSegmentationMask = async () => {
+  return {
+    success: false,
+    mask: null,
+    error: 'Segmentation not supported by AnimeGANv3 service',
+  };
 };
-
-// TODO: Add batch processing support
-// const translateBatch = async (images, options = {}) => {
-//   // Batch processing for multiple images
-//   const results = await Promise.allSettled(
-//     images.map((img) => translateToAnime(img, options))
-//   );
-//   return results;
-// };
-
-// TODO: Add video frame processing support
-// const translateVideoFrame = async (frame, options = {}) => {
-//   // Process single video frame
-// };
 
 module.exports = {
   translateToAnime,

@@ -1,6 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import Cookies from 'js-cookie';
 import api from '../services/api';
+
+const COOKIE_TOKEN = 'authToken';
+const COOKIE_USER = 'authUser';
+const COOKIE_OPTIONS = { expires: 7, sameSite: 'strict' };
 
 const AuthContext = createContext(null);
 
@@ -12,35 +17,39 @@ export const useAuth = () => {
   return context;
 };
 
+// Decode Google JWT credential payload without external library
+const decodeGoogleCredential = (credential) => {
+  const base64Url = credential.split('.')[1];
+  const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+  return JSON.parse(window.atob(base64));
+};
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
-  // Check for existing token on mount
+  // Verify existing token on mount
   useEffect(() => {
     const initAuth = async () => {
-      const token = localStorage.getItem('authToken');
-      const storedUser = localStorage.getItem('user');
+      const token = Cookies.get(COOKIE_TOKEN);
+      const storedUser = Cookies.get(COOKIE_USER);
 
       if (token && storedUser) {
         try {
-          // Verify token is still valid by making a test request
-          const response = await api.get('/auth/verify');
-          if (response.data.valid) {
-            setUser(JSON.parse(storedUser));
+          const response = await api.get('/auth/me');
+          if (response.data.success) {
+            setUser(response.data.data.user);
             setIsAuthenticated(true);
           } else {
-            // Token invalid, clear storage
-            localStorage.removeItem('authToken');
-            localStorage.removeItem('user');
+            Cookies.remove(COOKIE_TOKEN);
+            Cookies.remove(COOKIE_USER);
           }
         } catch (error) {
-          // Token verification failed, clear storage
           console.error('Auth verification failed:', error);
-          localStorage.removeItem('authToken');
-          localStorage.removeItem('user');
+          Cookies.remove(COOKIE_TOKEN);
+          Cookies.remove(COOKIE_USER);
         }
       }
       setLoading(false);
@@ -49,26 +58,69 @@ export const AuthProvider = ({ children }) => {
     initAuth();
   }, []);
 
+  // Store token + user in cookies and update state
   const login = useCallback((token, userData) => {
-    localStorage.setItem('authToken', token);
-    localStorage.setItem('user', JSON.stringify(userData));
+    Cookies.set(COOKIE_TOKEN, token, COOKIE_OPTIONS);
+    Cookies.set(COOKIE_USER, JSON.stringify(userData), COOKIE_OPTIONS);
     setUser(userData);
     setIsAuthenticated(true);
   }, []);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem('authToken');
-    localStorage.removeItem('user');
+  // Clear cookies and redirect to login
+  const logout = useCallback(async () => {
+    try {
+      await api.post('/auth/logout');
+    } catch (_) {
+      // Ignore logout endpoint errors
+    }
+    Cookies.remove(COOKIE_TOKEN);
+    Cookies.remove(COOKIE_USER);
     setUser(null);
     setIsAuthenticated(false);
     navigate('/login');
   }, [navigate]);
 
-  // Redirect to Google OAuth
-  const loginWithGoogle = useCallback(() => {
-    const backendUrl = process.env.REACT_APP_API_URL || 'http://localhost:3000';
-    window.location.href = `${backendUrl}/auth/google`;
-  }, []);
+  // Email/password login
+  const loginWithEmail = useCallback(
+    async (email, password) => {
+      const response = await api.post('/auth/login', { email, password });
+      const { token, user: userData } = response.data.data;
+      login(token, userData);
+      return userData;
+    },
+    [login]
+  );
+
+  // Email/password registration
+  const registerWithEmail = useCallback(
+    async (email, password, displayName) => {
+      const response = await api.post('/auth/register', { email, password, displayName });
+      const { token, user: userData } = response.data.data;
+      login(token, userData);
+      return userData;
+    },
+    [login]
+  );
+
+  // Google OAuth via @react-oauth/google credential
+  const loginWithGoogle = useCallback(
+    async (credentialResponse) => {
+      const decoded = decodeGoogleCredential(credentialResponse.credential);
+      const payload = {
+        googleId: decoded.sub,
+        email: decoded.email,
+        displayName: decoded.name,
+        firstName: decoded.given_name || '',
+        lastName: decoded.family_name || '',
+        profilePicture: decoded.picture || '',
+      };
+      const response = await api.post('/auth/google', payload);
+      const { token, user: userData } = response.data.data;
+      login(token, userData);
+      return userData;
+    },
+    [login]
+  );
 
   const value = {
     user,
@@ -76,6 +128,8 @@ export const AuthProvider = ({ children }) => {
     loading,
     login,
     logout,
+    loginWithEmail,
+    registerWithEmail,
     loginWithGoogle,
   };
 
