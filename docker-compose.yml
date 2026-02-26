@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # Node.js Backend API
   backend:
@@ -20,7 +18,7 @@ services:
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
       - GOOGLE_CALLBACK_URL=${GOOGLE_CALLBACK_URL:-http://localhost:3000/api/auth/google/callback}
-      - PYTHON_SERVICE_URL=http://python-service:5000
+      - PYTHON_SERVICE_URL=http://python-service:8000
       - ENCRYPTION_KEY=${ENCRYPTION_KEY}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3001}
       - RATE_LIMIT_WINDOW_MS=${RATE_LIMIT_WINDOW_MS:-900000}
@@ -42,6 +40,25 @@ services:
       retries: 3
       start_period: 10s
 
+  # React Frontend (served by nginx)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        - REACT_APP_API_URL=http://localhost:3000
+        - REACT_APP_ENV=production
+        - REACT_APP_GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
+    container_name: anime-converter-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3001}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - anime-converter-network
+
   # MongoDB Database
   mongodb:
     image: mongo:7.0
@@ -62,72 +79,26 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
-    # Uncomment below for authentication in production
-    # environment:
-    #   - MONGO_INITDB_ROOT_USERNAME=${MONGO_USER}
-    #   - MONGO_INITDB_ROOT_PASSWORD=${MONGO_PASSWORD}
 
-  # Python GAN Service (placeholder - implement separately)
+  # AnimeGANv3 Python Service
   python-service:
-    image: python:3.11-slim
+    build:
+      context: ./python-service
+      dockerfile: Dockerfile
     container_name: anime-converter-python
     restart: unless-stopped
     ports:
-      - "${PYTHON_PORT:-5000}:5000"
-    working_dir: /app
+      - "${PYTHON_PORT:-8000}:8000"
     volumes:
-      - ./python-service:/app
+      - animegan-models:/app/models
     networks:
       - anime-converter-network
-    # Replace with actual Python service command
-    command: >
-      sh -c "
-        pip install flask gunicorn pillow numpy &&
-        python -c '
-from flask import Flask, jsonify, request
-import base64
-
-app = Flask(__name__)
-
-@app.route(\"/health\", methods=[\"GET\"])
-def health():
-    return jsonify({\"status\": \"healthy\"}), 200
-
-@app.route(\"/status\", methods=[\"GET\"])
-def status():
-    return jsonify({
-        \"available\": True,
-        \"version\": \"1.0.0\",
-        \"model\": \"placeholder\",
-        \"supported_styles\": [\"default\", \"portrait\", \"landscape\", \"artistic\"]
-    }), 200
-
-@app.route(\"/translate\", methods=[\"POST\"])
-def translate():
-    data = request.json
-    if not data or \"image\" not in data:
-        return jsonify({\"error\": \"No image provided\"}), 400
-
-    # Placeholder: Return the same image (actual GAN model would process here)
-    # In production, implement actual anime-style translation using GAN
-    return jsonify({
-        \"anime_image\": data[\"image\"],
-        \"metadata\": {
-            \"style\": data.get(\"style\", \"default\"),
-            \"processed\": True
-        }
-    }), 200
-
-if __name__ == \"__main__\":
-    app.run(host=\"0.0.0.0\", port=5000)
-        '
-      "
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8000/"]
       interval: 30s
       timeout: 10s
-      retries: 3
-      start_period: 30s
+      retries: 5
+      start_period: 60s
 
 networks:
   anime-converter-network:
@@ -139,4 +110,6 @@ volumes:
   mongodb-config:
     driver: local
   backend-logs:
+    driver: local
+  animegan-models:
     driver: local

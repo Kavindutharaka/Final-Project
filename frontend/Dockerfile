@@ -3,11 +3,19 @@ FROM node:18-alpine as build
 
 WORKDIR /app
 
+# Accept build-time env vars for the React app
+ARG REACT_APP_API_URL=http://localhost:3000
+ARG REACT_APP_ENV=production
+ARG REACT_APP_GOOGLE_CLIENT_ID=
+ENV REACT_APP_API_URL=$REACT_APP_API_URL
+ENV REACT_APP_ENV=$REACT_APP_ENV
+ENV REACT_APP_GOOGLE_CLIENT_ID=$REACT_APP_GOOGLE_CLIENT_ID
+
 # Copy package files
 COPY package*.json ./
 
 # Install dependencies
-RUN npm ci --silent
+RUN npm install --silent
 
 # Copy source code
 COPY . .

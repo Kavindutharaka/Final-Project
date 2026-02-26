@@ -65,3 +65,6 @@ __pycache__/
 *$py.class
 venv/
 .Python
+.env.example
+.env.example
+frontend/.env.example

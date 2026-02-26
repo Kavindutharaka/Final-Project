@@ -20,8 +20,8 @@ const config = {
     callbackUrl: process.env.GOOGLE_CALLBACK_URL || 'http://localhost:3000/api/auth/google/callback',
   },
 
-  // Python Service
-  pythonServiceUrl: process.env.PYTHON_SERVICE_URL || 'http://python-service:5000',
+  // Python Service (AnimeGANv3)
+  pythonServiceUrl: process.env.PYTHON_SERVICE_URL || 'http://127.0.0.1:8000',
 
   // Encryption
   encryptionKey: process.env.ENCRYPTION_KEY || 'default-32-char-encryption-key!',

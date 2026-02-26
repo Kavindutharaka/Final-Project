@@ -13,21 +13,28 @@ const uploadImage = asyncHandler(async (req, res) => {
   const userId = req.user.id;
   const file = req.file;
 
+  logger.info(`[DEBUG] STEP 1 — uploadImage called | userId=${userId} | file=${file ? `${file.originalname} ${file.size}B ${file.mimetype}` : 'MISSING'}`);
+
   if (!file) {
     throw createError.badRequest('No image file provided');
   }
 
   // Validate image
+  logger.info('[DEBUG] STEP 2 — Validating image with sharp...');
   const validation = await imageService.validateImage(file.buffer);
   if (!validation.valid) {
+    logger.warn(`[DEBUG] STEP 2 FAIL — validation errors: ${validation.errors}`);
     throw createError.badRequest(validation.errors[0]);
   }
+  logger.info(`[DEBUG] STEP 2 OK — ${validation.metadata.width}x${validation.metadata.height} ${validation.metadata.format}`);
 
   // Check user storage limit
+  logger.info('[DEBUG] STEP 3 — Checking user storage...');
   const user = await User.findById(userId);
   if (!user.canUpload(file.size * 2)) { // *2 to account for anime image
     throw createError.badRequest('Storage limit reached. Please delete some images to continue.');
   }
+  logger.info('[DEBUG] STEP 3 OK — storage check passed');
 
   // Extract metadata from request
   const { title, description, tags, style } = req.body;
@@ -42,6 +49,7 @@ const uploadImage = asyncHandler(async (req, res) => {
   const thumbFilename = `thumb_${userId}_${timestamp}.jpg`;
 
   // Create image record with pending status
+  logger.info('[DEBUG] STEP 4 — Creating Image document in MongoDB...');
   const imageRecord = await Image.create({
     userId,
     originalImage: {
@@ -63,63 +71,87 @@ const uploadImage = asyncHandler(async (req, res) => {
       style: style || 'default',
     },
   });
+  logger.info(`[DEBUG] STEP 4 OK — Image doc created: ${imageRecord._id}`);
 
   try {
     // Mark as processing
+    logger.info('[DEBUG] STEP 5 — Marking as processing...');
     await imageRecord.markAsProcessing();
+    logger.info('[DEBUG] STEP 5 OK');
 
     // Process and optimize original image
+    logger.info('[DEBUG] STEP 6 — Processing/resizing original image with sharp (max 1024x1024)...');
     const processedOriginal = await imageService.processImage(file.buffer, {
       maxWidth: 1024,
       maxHeight: 1024,
       quality: 90,
     });
+    logger.info(`[DEBUG] STEP 6 OK — processedOriginal size: ${processedOriginal.length}B`);
 
     // Store original image in GridFS
+    logger.info('[DEBUG] STEP 7 — Storing original image in GridFS (with encryption)...');
     const originalResult = await imageService.storeImage(processedOriginal, originalFilename, {
       contentType: 'image/jpeg',
       metadata: { userId, imageId: imageRecord._id, type: 'original' },
     });
+    logger.info(`[DEBUG] STEP 7 OK — original GridFS fileId: ${originalResult.fileId}`);
 
     // Update image record with original file info
+    logger.info('[DEBUG] STEP 8 — Saving original fileId to MongoDB...');
     imageRecord.originalImage.fileId = originalResult.fileId;
     imageRecord.originalImage.size = originalResult.originalSize;
     imageRecord.encryption.iv = originalResult.iv;
     await imageRecord.save();
+    logger.info('[DEBUG] STEP 8 OK');
 
     // Optimize image for GAN processing
+    logger.info('[DEBUG] STEP 9 — Optimizing image for GAN (resize to 512x512)...');
     const optimizedImage = await imageService.optimizeForProcessing(file.buffer);
+    logger.info(`[DEBUG] STEP 9 OK — optimizedImage size: ${optimizedImage.length}B`);
 
     // Convert to base64 for Python service
     const base64Image = imageService.bufferToBase64(optimizedImage);
+    logger.info(`[DEBUG] STEP 10 — base64 encoded, length: ${base64Image.length} chars`);
 
     const startTime = Date.now();
 
     // Call Python service for anime translation
+    logger.info('[DEBUG] STEP 11 — Calling Python AnimeGAN service...');
     const translationResult = await pythonService.translateToAnime(base64Image, {
       style: imageRecord.conversionSettings.style,
     });
 
     const processingTime = Date.now() - startTime;
+    logger.info(`[DEBUG] STEP 11 OK — Python returned in ${processingTime}ms | animeImage base64 length: ${translationResult.animeImage?.length}`);
 
     // Convert anime result back to buffer
     const animeBuffer = imageService.base64ToBuffer(translationResult.animeImage);
+    logger.info(`[DEBUG] STEP 12 — animeBuffer size: ${animeBuffer.length}B`);
 
     // Store anime image in GridFS
+    logger.info('[DEBUG] STEP 13 — Storing anime image in GridFS...');
     const animeResult = await imageService.storeImage(animeBuffer, animeFilename, {
       contentType: 'image/jpeg',
       metadata: { userId, imageId: imageRecord._id, type: 'anime' },
     });
+    logger.info(`[DEBUG] STEP 13 OK — anime GridFS fileId: ${animeResult.fileId}`);
 
     // Generate and store thumbnail from anime image
+    logger.info('[DEBUG] STEP 14 — Generating thumbnail...');
     const thumbnailBuffer = await imageService.generateThumbnail(animeBuffer);
+    logger.info(`[DEBUG] STEP 14 OK — thumbnailBuffer size: ${thumbnailBuffer.length}B`);
+
+    logger.info('[DEBUG] STEP 15 — Storing thumbnail in GridFS...');
     const thumbResult = await imageService.storeImage(thumbnailBuffer, thumbFilename, {
       contentType: 'image/jpeg',
       metadata: { userId, imageId: imageRecord._id, type: 'thumbnail' },
     });
+    logger.info(`[DEBUG] STEP 15 OK — thumbnail GridFS fileId: ${thumbResult.fileId}`);
 
     // Get anime image metadata
+    logger.info('[DEBUG] STEP 16 — Getting anime image metadata...');
     const animeMetadata = await imageService.getImageMetadata(animeBuffer);
+    logger.info(`[DEBUG] STEP 16 OK — anime dimensions: ${animeMetadata.width}x${animeMetadata.height}`);
 
     // Update image record with completed status
     imageRecord.animeImage = {
@@ -141,13 +173,17 @@ const uploadImage = asyncHandler(async (req, res) => {
     imageRecord.status = 'completed';
     imageRecord.processingTime = processingTime;
 
+    logger.info('[DEBUG] STEP 17 — Saving completed image record to MongoDB...');
     await imageRecord.save();
+    logger.info('[DEBUG] STEP 17 OK');
 
     // Update user storage usage
     const totalSize = originalResult.originalSize + animeResult.originalSize + thumbResult.originalSize;
+    logger.info(`[DEBUG] STEP 18 — Updating user storage usage: +${totalSize}B`);
     await user.updateStorageUsage(totalSize);
+    logger.info('[DEBUG] STEP 18 OK');
 
-    logger.info(`Image processed successfully: ${imageRecord.publicId} for user ${userId}`);
+    logger.info(`[DEBUG] PIPELINE COMPLETE — Image processed successfully: ${imageRecord.publicId} for user ${userId}`);
 
     res.status(201).json({
       success: true,
