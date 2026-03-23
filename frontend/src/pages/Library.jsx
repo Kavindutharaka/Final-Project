@@ -256,6 +256,15 @@ const Library = () => {
                   <ImageCard
                     image={image}
                     onDelete={() => handleDeleteImage(image._id || image.id)}
+                    onShared={(sharedId) => {
+                      setImages((prev) =>
+                        prev.map((img) =>
+                          (img._id || img.id) === sharedId || img.id === sharedId
+                            ? { ...img, isShared: true }
+                            : img
+                        )
+                      );
+                    }}
                   />
                 </Grid>
               ))}

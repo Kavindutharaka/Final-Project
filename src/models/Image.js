@@ -139,6 +139,11 @@ const imageSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isShared: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
     isDeleted: {
       type: Boolean,
       default: false,

@@ -19,21 +19,25 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import ZoomInIcon from '@mui/icons-material/ZoomIn';
 import CompareIcon from '@mui/icons-material/Compare';
 import CloseIcon from '@mui/icons-material/Close';
+import ShareIcon from '@mui/icons-material/Share';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import { imageService } from '../services/api';
 import { toast } from 'react-toastify';
+import ShareModal from './ShareModal';
 
-const ImageCard = ({ image, onDelete }) => {
+const ImageCard = ({ image, onDelete, onShared }) => {
   const [viewMode, setViewMode] = useState('anime'); // 'original', 'anime', 'compare'
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [isShared, setIsShared] = useState(image.isShared || false);
 
   const {
     originalUrl,
     animeUrl,
     originalFilename,
     createdAt,
-    // TODO: Add style type when multiple styles are supported
   } = image;
 
   const formatDate = (dateString) => {
@@ -68,6 +72,11 @@ const ImageCard = ({ image, onDelete }) => {
   const handleDelete = () => {
     setDeleteConfirmOpen(false);
     onDelete?.();
+  };
+
+  const handleShared = (imageId) => {
+    setIsShared(true);
+    if (onShared) onShared(imageId);
   };
 
   const getCurrentImage = () => {
@@ -165,6 +174,25 @@ const ImageCard = ({ image, onDelete }) => {
             }}
           />
 
+          {/* Shared badge */}
+          {isShared && (
+            <Chip
+              icon={<CheckCircleIcon sx={{ fontSize: '14px !important', color: '#a855f7 !important' }} />}
+              label="Shared"
+              size="small"
+              sx={{
+                position: 'absolute',
+                top: 8,
+                right: 8,
+                background: 'rgba(22, 33, 62, 0.9)',
+                backdropFilter: 'blur(4px)',
+                border: '1px solid rgba(168,85,247, 0.4)',
+                color: '#a855f7',
+                fontSize: '0.7rem',
+              }}
+            />
+          )}
+
           {/* Zoom Icon */}
           <Box
             sx={{
@@ -249,6 +277,23 @@ const ImageCard = ({ image, onDelete }) => {
 
           {/* Action Buttons */}
           <Box sx={{ display: 'flex', gap: 0.5 }}>
+            {/* Share to AniVerse */}
+            <Tooltip title={isShared ? 'Already shared to AniVerse' : 'Share to AniVerse'}>
+              <span>
+                <IconButton
+                  size="small"
+                  onClick={() => !isShared && setShareOpen(true)}
+                  disabled={isShared}
+                  sx={{
+                    color: isShared ? 'rgba(168,85,247,0.4)' : 'rgba(168,85,247,0.9)',
+                    '&:hover': { color: '#a855f7', background: 'rgba(168,85,247,0.12)' },
+                    '&.Mui-disabled': { color: 'rgba(168,85,247,0.3)' },
+                  }}
+                >
+                  <ShareIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
             <Tooltip title="Download Anime">
               <IconButton
                 size="small"
@@ -271,6 +316,14 @@ const ImageCard = ({ image, onDelete }) => {
           </Box>
         </CardActions>
       </Card>
+
+      {/* Share Modal */}
+      <ShareModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        image={image}
+        onShared={handleShared}
+      />
 
       {/* Full View Dialog */}
       <Dialog

@@ -4,6 +4,9 @@ const router = express.Router();
 const authRoutes = require('./authRoutes');
 const imageRoutes = require('./imageRoutes');
 const libraryRoutes = require('./libraryRoutes');
+const feedRoutes = require('./feedRoutes');
+const profileRoutes = require('./profileRoutes');
+const messageRoutes = require('./messageRoutes');
 
 const { pythonService } = require('../services');
 const logger = require('../utils/logger');
@@ -12,6 +15,9 @@ const logger = require('../utils/logger');
 router.use('/auth', authRoutes);
 router.use('/', imageRoutes);
 router.use('/library', libraryRoutes);
+router.use('/feed', feedRoutes);
+router.use('/profile', profileRoutes);
+router.use('/messages', messageRoutes);
 
 /**
  * @route   GET /api/health

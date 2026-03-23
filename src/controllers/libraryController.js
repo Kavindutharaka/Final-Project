@@ -81,6 +81,7 @@ const getLibrary = asyncHandler(async (req, res) => {
     metadata: image.metadata,
     conversionSettings: image.conversionSettings,
     isPublic: image.isPublic,
+    isShared: image.isShared || false,
     createdAt: image.createdAt,
     updatedAt: image.updatedAt,
   }));

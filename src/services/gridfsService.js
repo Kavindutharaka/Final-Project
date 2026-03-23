@@ -50,9 +50,10 @@ const uploadFile = async (buffer, filename, options = {}) => {
     contentType = 'image/jpeg',
     metadata = {},
     encrypt = true,
+    bucket: bucketName = 'images',
   } = options;
 
-  logger.info(`[DEBUG] GRIDFS uploadFile START — filename=${filename} | inputSize=${buffer.length}B | encrypt=${encrypt}`);
+  logger.info(`[DEBUG] GRIDFS uploadFile START — filename=${filename} | inputSize=${buffer.length}B | encrypt=${encrypt} | bucket=${bucketName}`);
 
   try {
     const db = mongoose.connection.db;
@@ -83,14 +84,14 @@ const uploadFile = async (buffer, filename, options = {}) => {
       });
     }
 
-    logger.info(`[DEBUG] GRIDFS — inserting ${chunks.length} chunk(s) into images.chunks...`);
+    logger.info(`[DEBUG] GRIDFS — inserting ${chunks.length} chunk(s) into ${bucketName}.chunks...`);
     if (chunks.length > 0) {
-      await db.collection('images.chunks').insertMany(chunks);
+      await db.collection(`${bucketName}.chunks`).insertMany(chunks);
     }
     logger.info('[DEBUG] GRIDFS — chunks inserted OK');
 
-    logger.info('[DEBUG] GRIDFS — inserting file metadata into images.files...');
-    await db.collection('images.files').insertOne({
+    logger.info(`[DEBUG] GRIDFS — inserting file metadata into ${bucketName}.files...`);
+    await db.collection(`${bucketName}.files`).insertOne({
       _id: fileId,
       length: dataToUpload.length,
       chunkSize,

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   AppBar,
@@ -12,6 +12,7 @@ import {
   Box,
   Divider,
   ListItemIcon,
+  Badge,
   useMediaQuery,
   useTheme,
   Drawer,
@@ -23,13 +24,16 @@ import {
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary';
+import PublicIcon from '@mui/icons-material/Public';
+import MessageIcon from '@mui/icons-material/Message';
 import LogoutIcon from '@mui/icons-material/Logout';
 import PersonIcon from '@mui/icons-material/Person';
 import MenuIcon from '@mui/icons-material/Menu';
 import { useAuth } from '../context/AuthContext';
+import { messageService } from '../services/api';
 
 const Navbar = () => {
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const theme = useTheme();
@@ -37,6 +41,26 @@ const Navbar = () => {
 
   const [anchorEl, setAnchorEl] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  // Poll for unread message count every 30s when authenticated
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const fetchUnread = async () => {
+      try {
+        const res = await messageService.getConversations();
+        const total = (res.data.data.conversations || []).reduce(
+          (sum, c) => sum + (c.unreadCount || 0), 0
+        );
+        setUnreadCount(total);
+      } catch {
+        // silently ignore
+      }
+    };
+    fetchUnread();
+    const interval = setInterval(fetchUnread, 30000);
+    return () => clearInterval(interval);
+  }, [isAuthenticated, location.pathname]);
 
   const handleMenuOpen = (event) => {
     setAnchorEl(event.currentTarget);
@@ -54,6 +78,8 @@ const Navbar = () => {
   const navItems = [
     { label: 'Dashboard', path: '/dashboard', icon: <DashboardIcon /> },
     { label: 'Library', path: '/library', icon: <PhotoLibraryIcon /> },
+    { label: 'AniVerse', path: '/feed', icon: <PublicIcon />, gradient: true },
+    ...(isAuthenticated ? [{ label: 'Messages', path: '/messages', icon: <Badge badgeContent={unreadCount || null} color="error" max={99}><MessageIcon /></Badge> }] : []),
   ];
 
   const isActive = (path) => location.pathname === path;
@@ -99,10 +125,12 @@ const Navbar = () => {
                   borderRadius: 2,
                   mb: 1,
                   background: isActive(item.path)
-                    ? 'linear-gradient(45deg, rgba(124, 77, 255, 0.2), rgba(255, 64, 129, 0.2))'
+                    ? item.gradient
+                      ? 'linear-gradient(135deg, rgba(168,85,247,0.2), rgba(236,72,153,0.15))'
+                      : 'linear-gradient(45deg, rgba(124, 77, 255, 0.2), rgba(255, 64, 129, 0.2))'
                     : 'transparent',
                   '&:hover': {
-                    background: 'rgba(124, 77, 255, 0.1)',
+                    background: item.gradient ? 'rgba(168,85,247,0.12)' : 'rgba(124, 77, 255, 0.1)',
                   },
                 }}
               >
@@ -138,6 +166,15 @@ const Navbar = () => {
               </Typography>
             </Box>
           </Box>
+          <Button
+            fullWidth
+            variant="outlined"
+            startIcon={<PersonIcon />}
+            onClick={() => { navigate('/profile'); setMobileMenuOpen(false); }}
+            sx={{ mb: 1 }}
+          >
+            Profile Settings
+          </Button>
           <Button
             fullWidth
             variant="outlined"
@@ -205,7 +242,21 @@ const Navbar = () => {
                 key={item.path}
                 startIcon={item.icon}
                 onClick={() => navigate(item.path)}
-                sx={{
+                sx={item.gradient ? {
+                  background: isActive(item.path)
+                    ? 'linear-gradient(135deg, rgba(168,85,247,0.25), rgba(236,72,153,0.2))'
+                    : 'transparent',
+                  color: 'transparent',
+                  backgroundClip: 'text',
+                  WebkitBackgroundClip: 'text',
+                  WebkitTextFillColor: 'transparent',
+                  backgroundImage: 'linear-gradient(135deg, #a855f7, #ec4899)',
+                  fontWeight: isActive(item.path) ? 700 : 500,
+                  border: isActive(item.path) ? '1px solid rgba(168,85,247,0.4)' : '1px solid transparent',
+                  borderRadius: 2,
+                  '& .MuiButton-startIcon': { color: '#a855f7' },
+                  '&:hover': { background: 'rgba(168,85,247,0.1)', border: '1px solid rgba(168,85,247,0.3)' },
+                } : {
                   color: isActive(item.path) ? 'primary.main' : 'text.secondary',
                   fontWeight: isActive(item.path) ? 600 : 400,
                   '&:hover': {
@@ -220,9 +271,19 @@ const Navbar = () => {
           </Box>
         )}
 
-        {/* User Menu */}
+        {/* Messages icon + User Menu */}
         {!isMobile && (
-          <Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            {isAuthenticated && (
+              <IconButton
+                onClick={() => navigate('/messages')}
+                sx={{ color: isActive('/messages') ? '#a855f7' : 'rgba(255,255,255,0.6)', '&:hover': { color: '#a855f7' } }}
+              >
+                <Badge badgeContent={unreadCount || null} color="error" max={99}>
+                  <MessageIcon />
+                </Badge>
+              </IconButton>
+            )}
             <IconButton onClick={handleMenuOpen} sx={{ p: 0 }}>
               <Avatar
                 src={user?.picture}
@@ -263,11 +324,11 @@ const Navbar = () => {
                 </Typography>
               </Box>
               <Divider sx={{ borderColor: 'rgba(124, 77, 255, 0.2)' }} />
-              <MenuItem onClick={handleMenuClose} disabled>
+              <MenuItem onClick={() => { handleMenuClose(); navigate('/profile'); }}>
                 <ListItemIcon>
                   <PersonIcon fontSize="small" />
                 </ListItemIcon>
-                Profile (Coming Soon)
+                Profile Settings
               </MenuItem>
               <Divider sx={{ borderColor: 'rgba(124, 77, 255, 0.2)' }} />
               <MenuItem onClick={handleLogout} sx={{ color: 'error.main' }}>

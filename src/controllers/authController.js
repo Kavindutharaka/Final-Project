@@ -62,12 +62,18 @@ const googleTokenAuth = asyncHandler(async (req, res) => {
     }
     user.lastLogin = new Date();
     if (profilePicture) user.profilePicture = profilePicture;
+    // Auto-assign username if missing
+    if (!user.username) {
+      user.username = await User.generateUsername(displayName || email.split('@')[0]);
+    }
     await user.save();
   } else {
-    // Create new user
+    // Create new user — generate unique username from display name
+    const generatedUsername = await User.generateUsername(displayName || email.split('@')[0]);
     user = await User.create({
       googleId,
       email: email.toLowerCase(),
+      username: generatedUsername,
       displayName: displayName || email.split('@')[0],
       firstName: firstName || '',
       lastName: lastName || '',
@@ -91,10 +97,13 @@ const googleTokenAuth = asyncHandler(async (req, res) => {
       user: {
         id: user._id,
         email: user.email,
+        username: user.username,
         displayName: user.displayName,
         firstName: user.firstName,
         lastName: user.lastName,
         profilePicture: user.profilePicture,
+        bio: user.bio || '',
+        coverImage: user.coverImage || '',
         role: user.role,
         createdAt: user.createdAt,
       },
@@ -115,10 +124,14 @@ const register = asyncHandler(async (req, res) => {
     throw createError.conflict('User with this email already exists');
   }
 
+  // Generate unique username from display name or email prefix
+  const generatedUsername = await User.generateUsername(displayName || email.split('@')[0]);
+
   // Create user
   const user = await User.create({
     email,
     password,
+    username: generatedUsername,
     displayName: displayName || email.split('@')[0],
     authProvider: 'local',
   });
@@ -136,7 +149,10 @@ const register = asyncHandler(async (req, res) => {
       user: {
         id: user._id,
         email: user.email,
+        username: user.username,
         displayName: user.displayName,
+        bio: user.bio || '',
+        coverImage: user.coverImage || '',
         role: user.role,
         createdAt: user.createdAt,
       },
@@ -218,10 +234,13 @@ const getMe = asyncHandler(async (req, res) => {
       user: {
         id: user._id,
         email: user.email,
+        username: user.username,
         displayName: user.displayName,
         firstName: user.firstName,
         lastName: user.lastName,
         profilePicture: user.profilePicture,
+        bio: user.bio || '',
+        coverImage: user.coverImage || '',
         role: user.role,
         authProvider: user.authProvider,
         isEmailVerified: user.isEmailVerified,

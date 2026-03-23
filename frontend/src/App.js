@@ -1,10 +1,14 @@
 import React from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Box } from '@mui/material';
 
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Library from './pages/Library';
+import AniVerse from './pages/AniVerse';
+import PublicProfile from './pages/PublicProfile';
+import ProfileSettings from './pages/ProfileSettings';
+import Messages from './pages/Messages';
 import AuthCallback from './pages/AuthCallback';
 import Navbar from './components/Navbar';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -12,6 +16,8 @@ import { useAuth } from './context/AuthContext';
 
 function App() {
   const { isAuthenticated, loading } = useAuth();
+  const location = useLocation();
+  const showNavbar = isAuthenticated || location.pathname === '/feed' || location.pathname.startsWith('/user/');
 
   if (loading) {
     return (
@@ -45,7 +51,7 @@ function App() {
 
   return (
     <Box sx={{ minHeight: '100vh' }}>
-      {isAuthenticated && <Navbar />}
+      {showNavbar && <Navbar />}
       <Routes>
         <Route
           path="/login"
@@ -65,6 +71,27 @@ function App() {
           element={
             <ProtectedRoute>
               <Library />
+            </ProtectedRoute>
+          }
+        />
+        {/* AniVerse is public — no auth required to browse */}
+        <Route path="/feed" element={<AniVerse />} />
+        {/* Public profiles */}
+        <Route path="/user/:username" element={<PublicProfile />} />
+        {/* Protected: profile settings + messages */}
+        <Route
+          path="/profile"
+          element={
+            <ProtectedRoute>
+              <ProfileSettings />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/messages"
+          element={
+            <ProtectedRoute>
+              <Messages />
             </ProtectedRoute>
           }
         />

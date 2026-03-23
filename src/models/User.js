@@ -38,6 +38,27 @@ const userSchema = new mongoose.Schema(
       trim: true,
       maxlength: [50, 'Last name cannot exceed 50 characters'],
     },
+    username: {
+      type: String,
+      unique: true,
+      sparse: true,
+      trim: true,
+      lowercase: true,
+      minlength: [3, 'Username must be at least 3 characters'],
+      maxlength: [30, 'Username cannot exceed 30 characters'],
+      match: [/^[a-z0-9_]+$/, 'Username can only contain letters, numbers and underscores'],
+      index: true,
+    },
+    bio: {
+      type: String,
+      trim: true,
+      maxlength: [200, 'Bio cannot exceed 200 characters'],
+      default: '',
+    },
+    coverImage: {
+      type: String,
+      default: '',
+    },
     profilePicture: {
       type: String,
       default: '',
@@ -152,6 +173,25 @@ userSchema.methods.updateStorageUsage = async function (bytes) {
 // Static method to find by email
 userSchema.statics.findByEmail = function (email) {
   return this.findOne({ email: email.toLowerCase() });
+};
+
+// Static method to find by username
+userSchema.statics.findByUsername = function (username) {
+  return this.findOne({ username: username.toLowerCase() });
+};
+
+// Static: generate a unique username from a base string
+userSchema.statics.generateUsername = async function (base) {
+  const clean = (base || 'user').toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 20);
+  let candidate = clean;
+  let attempts = 0;
+  while (attempts < 10) {
+    const exists = await this.findOne({ username: candidate });
+    if (!exists) return candidate;
+    candidate = `${clean}_${Math.floor(Math.random() * 9000 + 1000)}`;
+    attempts++;
+  }
+  return `${clean}_${Date.now().toString().slice(-6)}`;
 };
 
 const User = mongoose.model('User', userSchema);

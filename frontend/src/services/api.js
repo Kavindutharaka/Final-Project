@@ -138,6 +138,101 @@ export const imageService = {
   },
 };
 
+// ─── AniVerse Feed Service ────────────────────────────────────────────────────
+export const feedService = {
+  // Share an anime image to AniVerse
+  createPost: (imageId, caption) =>
+    api.post('/feed', { imageId, caption }),
+
+  // Get public feed (page, limit, sort: 'newest'|'popular')
+  getFeed: (page = 1, limit = 10, sort = 'newest') =>
+    api.get('/feed', { params: { page, limit, sort } }),
+
+  // Delete own post
+  deletePost: (postId) =>
+    api.delete(`/feed/${postId}`),
+
+  // Add/change/remove reaction (type = null to remove)
+  reactToPost: (postId, type) =>
+    api.post(`/feed/${postId}/react`, { type }),
+
+  // Get paginated comments
+  getComments: (postId, page = 1, limit = 5) =>
+    api.get(`/feed/${postId}/comments`, { params: { page, limit } }),
+
+  // Add a comment
+  addComment: (postId, text) =>
+    api.post(`/feed/${postId}/comments`, { text }),
+
+  // Delete own comment
+  deleteComment: (postId, commentId) =>
+    api.delete(`/feed/${postId}/comments/${commentId}`),
+
+  // Download anime image from a feed post (public URL — no auth header needed)
+  downloadPostImage: (imageUrl, filename) => {
+    return api.get(imageUrl, { responseType: 'blob' }).then((response) => {
+      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', filename || 'anime.jpg');
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    });
+  },
+};
+
+// ─── Profile Service ──────────────────────────────────────────────────────────
+export const profileService = {
+  // Get public profile by username
+  getProfile: (username) => api.get(`/profile/${username}`),
+
+  // Get paginated posts for a user's profile grid
+  getProfilePosts: (username, page = 1, limit = 12) =>
+    api.get(`/profile/${username}/posts`, { params: { page, limit } }),
+
+  // Update own profile (username, displayName, bio)
+  updateProfile: (data) => api.put('/profile', data),
+
+  // Check if a username is available
+  checkUsername: (username) => api.get(`/profile/check-username/${username}`),
+
+  // Upload profile picture
+  uploadProfilePicture: (file) => {
+    const formData = new FormData();
+    formData.append('image', file);
+    return api.post('/profile/picture', formData);
+  },
+
+  // Upload cover image
+  uploadCoverImage: (file) => {
+    const formData = new FormData();
+    formData.append('image', file);
+    return api.post('/profile/cover', formData);
+  },
+};
+
+// ─── Message Service ──────────────────────────────────────────────────────────
+export const messageService = {
+  // Get all conversations
+  getConversations: () => api.get('/messages'),
+
+  // Get messages in a conversation
+  getMessages: (conversationId, page = 1) =>
+    api.get(`/messages/${conversationId}`, { params: { page } }),
+
+  // Send a message (creates conversation if needed)
+  sendMessage: (recipientUsername, text, emoji = '') =>
+    api.post('/messages', { recipientUsername, text, emoji }),
+
+  // Mark conversation as read
+  markAsRead: (conversationId) => api.put(`/messages/${conversationId}/read`),
+
+  // Delete own message
+  deleteMessage: (messageId) => api.delete(`/messages/${messageId}`),
+};
+
 // TODO: Add real-time conversion status updates via WebSocket
 // export const wsService = {
 //   connect: (token) => { ... },
